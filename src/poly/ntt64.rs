@@ -101,11 +101,20 @@ fn shoup_mul(a: u64, w: u64, w_shoup: u64, q: u64) -> u64 {
 /// Maps `x` in `[0, 2q)` to `[0, q)`: `x - q` if that is non-negative, else
 /// `x`. Branchless: `q < 2^62` means the difference's sign bit is a valid
 /// predicate, so this is a shift and a mask rather than an unpredictable
-/// conditional jump.
+/// conditional jump. The mask goes through `black_box`, or the compiler turns
+/// it back into a conditional branch or select on AArch64, whose timing
+/// depends on the value.
 #[inline(always)]
 fn csub(x: u64, q: u64) -> u64 {
     let difference = x.wrapping_sub(q);
-    difference.wrapping_add(q & (((difference as i64) >> 63) as u64))
+    difference.wrapping_add(q & sign_mask(difference))
+}
+
+/// All ones if `x` is negative as an `i64`, else zero, as a value the
+/// compiler keeps as a mask.
+#[inline(always)]
+fn sign_mask(x: u64) -> u64 {
+    core::hint::black_box(((x as i64) >> 63) as u64)
 }
 
 /// `(a + b) mod q` for canonical `a, b` in `[0, q)`.
@@ -118,7 +127,7 @@ pub fn add_mod(a: u64, b: u64, q: u64) -> u64 {
 #[inline(always)]
 pub fn sub_mod(a: u64, b: u64, q: u64) -> u64 {
     let difference = a.wrapping_sub(b);
-    difference.wrapping_add(q & (((difference as i64) >> 63) as u64))
+    difference.wrapping_add(q & sign_mask(difference))
 }
 
 /// Inverse NTT over canonical `[0, q)` values, in place (includes the final
